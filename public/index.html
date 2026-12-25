@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Telegram Forwarder Studio</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">TF</div>
+          <div>
+            <h1>Telegram Forwarder Studio</h1>
+            <p class="brand-sub">No-code dashboard for channel &amp; group forwarding</p>
+          </div>
+        </div>
+        <div class="topbar-badges">
+          <span id="demo-badge" class="pill pill-demo hidden">Public Channel Demo</span>
+          <span id="connection-badge" class="pill pill-muted">Checking status...</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="container main-stack">
+      <section class="stats-grid" aria-label="Forwarding statistics">
+        <article class="stat-card">
+          <span class="stat-label">Active Routes</span>
+          <strong id="stat-active" class="stat-value">0</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Messages Forwarded</span>
+          <strong id="stat-forwarded" class="stat-value">0</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Filtered / Skipped</span>
+          <strong id="stat-skipped" class="stat-value">0</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Telegram Account</span>
+          <strong id="stat-account" class="stat-value stat-value-sm">Not connected</strong>
+        </article>
+      </section>
+
+      <section id="setup-panel" class="panel" aria-labelledby="setup-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="setup-heading">1. Setup &amp; Telegram Connection</h2>
+            <p class="panel-desc">Enter your API keys from my.telegram.org and sign in once.</p>
+          </div>
+          <button id="toggle-setup-btn" type="button" class="btn btn-ghost">Collapse</button>
+        </div>
+
+        <div id="setup-body" class="setup-grid">
+          <form id="credentials-form" class="subcard">
+            <h3>Step 1: API Credentials</h3>
+            <p class="hint">Get these at <code>https://my.telegram.org</code> under API development tools.</p>
+            <label class="field">
+              <span>API ID (numbers only)</span>
+              <input id="api-id-input" type="number" inputmode="numeric" placeholder="12345678" required />
+            </label>
+            <label class="field">
+              <span>API Hash</span>
+              <input id="api-hash-input" type="password" placeholder="Your API hash (never shown again)" required />
+            </label>
+            <button type="submit" class="btn btn-primary">Save API Keys</button>
+          </form>
+
+          <div class="subcard">
+            <h3>Step 2: Sign In With Telegram</h3>
+            <p id="auth-step-hint" class="hint">Your phone number, OTP code, and 2FA password are never logged.</p>
+
+            <form id="send-code-form" class="inline-stack">
+              <label class="field">
+                <span>Phone number (with country code)</span>
+                <input id="phone-input" type="tel" placeholder="+15551234567" required />
+              </label>
+              <button type="submit" class="btn btn-primary">Send Login Code</button>
+            </form>
+
+            <form id="verify-code-form" class="inline-stack hidden">
+              <label id="otp-field" class="field">
+                <span>Login Code (OTP from Telegram)</span>
+                <input id="code-input" type="text" inputmode="numeric" placeholder="12345" />
+              </label>
+              <label id="password-field" class="field hidden">
+                <span>Two-Factor Password (2FA)</span>
+                <input id="password-input" type="password" placeholder="Your Telegram cloud password" />
+              </label>
+              <button type="submit" class="btn btn-primary">Verify &amp; Connect</button>
+            </form>
+
+            <div id="logged-in-box" class="connected-box hidden">
+              <p>Connected as <strong id="connected-account-label"></strong></p>
+              <div class="btn-row">
+                <button id="refresh-chats-btn" type="button" class="btn btn-secondary">Refresh Chats</button>
+                <button id="logout-btn" type="button" class="btn btn-danger-outline">Sign Out</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="routes-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="routes-heading">2. Forwarding Routes</h2>
+            <p class="panel-desc">Choose where messages come from, where they go, and what to filter.</p>
+          </div>
+          <div class="btn-row">
+            <button id="new-route-btn" type="button" class="btn btn-primary">+ New Route</button>
+          </div>
+        </div>
+        <div id="routes-list" class="routes-grid"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="logs-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="logs-heading">3. Live Activity Log</h2>
+            <p class="panel-desc">Secrets are automatically redacted before appearing here.</p>
+          </div>
+          <div class="btn-row">
+            <select id="log-level-filter" aria-label="Filter log level" class="select-compact">
+              <option value="ALL">All levels</option>
+              <option value="INFO">Info</option>
+              <option value="WARN">Warnings</option>
+              <option value="ERROR">Errors</option>
+            </select>
+            <button id="clear-logs-btn" type="button" class="btn btn-ghost">Clear</button>
+          </div>
+        </div>
+        <div id="logs-list" class="log-console" role="log" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <dialog id="route-dialog" class="modal" aria-labelledby="modal-title">
+      <form id="route-form" method="dialog" class="modal-card">
+        <div class="panel-header">
+          <h2 id="modal-title">Create Forwarding Route</h2>
+          <button id="close-modal-btn" type="button" class="btn btn-ghost" aria-label="Close modal">Close</button>
+        </div>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Route Name</span>
+            <input id="route-name" type="text" placeholder="News to Saved Messages" required />
+          </label>
+          <label class="field">
+            <span>Route ID (letters, numbers, hyphens)</span>
+            <input id="route-id" type="text" placeholder="news-to-saved" required />
+          </label>
+          <label class="field">
+            <span>Source Channel or Group</span>
+            <input id="route-source" type="text" list="chats-datalist" placeholder="@telegram or -100..." required />
+          </label>
+          <label class="field">
+            <span>Target Channel, Group, Bot, or "me"</span>
+            <input id="route-target" type="text" list="chats-datalist" placeholder="me or @target_bot" required />
+          </label>
+        </div>
+        <datalist id="chats-datalist"></datalist>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Forwarding Mode</span>
+            <select id="route-mode">
+              <option value="forward">Forward (keeps "Forwarded from")</option>
+              <option value="copy">Clean Copy (removes header)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Safety Delay Between Batches (ms)</span>
+            <input id="route-delay" type="number" min="0" max="60000" step="100" value="1500" />
+          </label>
+          <label class="field">
+            <span>Backfill Batch Size (1 to 20)</span>
+            <input id="route-batch-size" type="number" min="1" max="20" value="10" />
+          </label>
+          <label class="field">
+            <span>Backfill Limit (0 = all)</span>
+            <input id="route-backfill-limit" type="number" min="0" max="1000000" value="50" />
+          </label>
+        </div>
+
+        <fieldset class="chip-fieldset">
+          <legend>Media Types to Include (leave all unchecked for any media)</legend>
+          <div id="media-chips" class="chips-row">
+            <label class="chip"><input type="checkbox" value="photo" /><span>Photo</span></label>
+            <label class="chip"><input type="checkbox" value="video" /><span>Video</span></label>
+            <label class="chip"><input type="checkbox" value="document" /><span>Document</span></label>
+            <label class="chip"><input type="checkbox" value="audio" /><span>Audio</span></label>
+            <label class="chip"><input type="checkbox" value="voice" /><span>Voice</span></label>
+            <label class="chip"><input type="checkbox" value="animation" /><span>GIF</span></label>
+            <label class="chip"><input type="checkbox" value="sticker" /><span>Sticker</span></label>
+          </div>
+        </fieldset>
+
+        <div class="form-grid">
+          <label class="field">
+            <span>Include Keywords (comma-separated)</span>
+            <input id="route-include-keywords" type="text" placeholder="release, announcement" />
+          </label>
+          <label class="field">
+            <span>Exclude Keywords (comma-separated)</span>
+            <input id="route-exclude-keywords" type="text" placeholder="sponsored, ad" />
+          </label>
+        </div>
+
+        <div class="toggles-row">
+          <label class="toggle"><input id="route-include-text" type="checkbox" checked /><span>Include plain text posts</span></label>
+          <label class="toggle"><input id="route-skip-forwarded" type="checkbox" /><span>Skip already-forwarded posts</span></label>
+          <label class="toggle"><input id="route-backfill" type="checkbox" /><span>Backfill old messages on start</span></label>
+          <label class="toggle"><input id="route-dry-run" type="checkbox" checked /><span>Dry Run (preview only)</span></label>
+          <label class="toggle"><input id="route-enabled" type="checkbox" checked /><span>Enabled</span></label>
+        </div>
+
+        <div class="modal-footer">
+          <button id="cancel-route-btn" type="button" class="btn btn-ghost">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Route</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast-region" class="toast-region" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

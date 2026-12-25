@@ -12,6 +12,8 @@
     "login": "node dist/auth-prompt.js",
     "list-chats": "node dist/list-chats.js",
     "test-forward": "node dist/test-forward.js",
+    "dashboard": "node dist/dashboard-server.js",
+    "dashboard:demo": "node dist/dashboard-server.js --demo",
     "start": "node dist/index.js",
     "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js"
   },

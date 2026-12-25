@@ -37,3 +37,14 @@ All notable files and changes in this project are tracked here.
 - Added `redactSensitiveFields` export and `onEntry` listener hook to `src/logger.ts`.
 - Added `LICENSE` (MIT), `CONTRIBUTING.md`, `SECURITY.md`, `.github/workflows/ci.yml`, issue templates, and updated `.gitignore`.
 - Expanded unit tests (`logger`, `routes-store`, `telegram-mappers`, `album-grouper`, `checkpoint-store`, `message-filter`, `message-forwarder`).
+
+## 2026-12-25 - Phase 2: Local Web Dashboard, In-Browser Login, Demo Mode, and Docker
+
+- Added `src/env-writer.ts` for safe atomic `.env` updates preserving comments.
+- Added `src/log-buffer.ts` storing bounded redacted log entries for the UI viewer.
+- Added `src/auth-session-service.ts` providing in-browser Telegram API credential saving, OTP + 2FA login, chat listing, and logout.
+- Added `src/demo-provider.ts` with isolated public-channel demo data (`@telegram`, `@durov`, `@BotFather`, `me`) for `npm run dashboard:demo`.
+- Added `src/route-manager.ts` coordinating multi-route CRUD, start/stop/pause/resume, checkpoint reset, and one-click last-N smoke tests.
+- Added `src/dashboard-http.ts` and `src/dashboard-server.ts` exposing `/health`, `/api/v1/*`, CSRF origin checks, security headers, and static asset serving.
+- Built responsive dashboard UI under `public/` (`index.html`, `styles.css`, `app.js`) with zero external runtime dependencies.
+- Added `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and unit tests (`tests/env-writer.test.ts`, `tests/dashboard-http.test.ts`).

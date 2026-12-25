@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-test
+.git
+.env
+.env.*
+.telegram-session
+*.session
+data
+state
+*.log
+docs/demo
