@@ -1,15 +1,17 @@
 /**
- * Main entrypoint starting the Telegram channel forwarder service.
+ * Main headless entrypoint running multi-route rules from `data/routes.json`,
+ * or falling back to a single route loaded from `.env`.
  */
 
-import { loadDotEnvIfPresent, parseAppConfig } from "./config.js";
+import { loadDotEnvIfPresent, parseAppConfig, parseAuthConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { MessageForwarder } from "./message-forwarder.js";
-import { TeleprotoForwardGateway } from "./telegram-gateway.js";
+import { createRouteFromAppConfig, loadRoutes } from "./routes-store.js";
+import { createAuthorizedClient, createSharedRouteGateway } from "./telegram-gateway.js";
+import type { RouteConfig } from "./types.js";
 
 function registerShutdownHandlers(onShutdown: () => Promise<void>): void {
   let isShuttingDown = false;
-
   const triggerShutdown = (signal: NodeJS.Signals): void => {
     if (isShuttingDown) {
       return;
@@ -26,39 +28,67 @@ function registerShutdownHandlers(onShutdown: () => Promise<void>): void {
         process.exit(process.exitCode ?? 0);
       });
   };
-
   process.once("SIGINT", () => triggerShutdown("SIGINT"));
   process.once("SIGTERM", () => triggerShutdown("SIGTERM"));
 }
 
+async function resolveActiveRoutes(): Promise<readonly RouteConfig[]> {
+  const routesFile = process.env["ROUTES_FILE"]?.trim() || "data/routes.json";
+  const configuredRoutes = await loadRoutes(routesFile);
+  if (configuredRoutes.length > 0) {
+    return configuredRoutes.filter((route) => route.enabled);
+  }
+  const appConfig = parseAppConfig(process.env);
+  return [createRouteFromAppConfig(appConfig)];
+}
+
 async function main(): Promise<void> {
   loadDotEnvIfPresent();
-  const config = parseAppConfig(process.env);
-  const logger = createLogger(config.logLevel);
-  const gateway = new TeleprotoForwardGateway(config, logger);
-  const forwarder = new MessageForwarder({ config, gateway, logger });
+  const authConfig = parseAuthConfig(process.env);
+  const logger = createLogger(authConfig.logLevel);
+  const routes = await resolveActiveRoutes();
+
+  if (routes.length === 0) {
+    logger.warn("No enabled routes found. Add or enable a route via the dashboard or data/routes.json.");
+    return;
+  }
+
+  const client = await createAuthorizedClient(authConfig);
+  const forwarders: MessageForwarder[] = [];
+  const unsubscribeFns: (() => void)[] = [];
 
   registerShutdownHandlers(async () => {
     logger.info("Shutting down gracefully");
-    await forwarder.flush();
-    await gateway.disconnect();
+    for (const unsubscribe of unsubscribeFns) {
+      unsubscribe();
+    }
+    await Promise.all(forwarders.map((forwarder) => forwarder.flush()));
+    await client.disconnect();
   });
 
-  await gateway.connect();
-  await forwarder.initialize();
+  for (const route of routes) {
+    const gateway = createSharedRouteGateway({
+      client,
+      sourceChat: route.sourceChat,
+      targetChat: route.targetChat,
+      logger,
+    });
+    await gateway.connect();
 
-  // Subscribe before backfill finishes so live arrivals are caught cleanly
-  // while checkpoint deduplication prevents duplicating overlapping messages.
-  gateway.subscribeToNewMessages((message) =>
-    forwarder.handleIncomingMessage(message),
-  );
+    const forwarder = new MessageForwarder({ route, gateway, logger });
+    await forwarder.initialize();
+    unsubscribeFns.push(gateway.subscribeToNewMessages((message) => forwarder.handleIncomingMessage(message)));
+    forwarders.push(forwarder);
 
-  if (config.shouldBackfillExisting) {
-    logger.info("Starting history backfill before live steady-state");
-    await forwarder.runBackfill();
+    if (route.shouldBackfillExisting) {
+      logger.info("Starting route backfill", { routeId: route.id });
+      await forwarder.runBackfill();
+    }
   }
 
-  logger.info("Listening for new messages. Press Ctrl+C to stop.");
+  logger.info("All enabled routes are listening. Press Ctrl+C to stop.", {
+    routeCount: routes.length,
+  });
 }
 
 main().catch((error: unknown) => {

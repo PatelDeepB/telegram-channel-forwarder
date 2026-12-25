@@ -1,5 +1,5 @@
 /**
- * Structured JSON logger with level filtering and recursive secret redaction.
+ * Structured JSON logger with level filtering, secret redaction, and optional sink hook.
  */
 
 import type { LogLevel } from "./types.js";
@@ -14,6 +14,14 @@ const LOG_LEVEL_PRIORITY: Readonly<Record<LogLevel, number>> = {
 const SENSITIVE_KEY_PATTERN = /(apiHash|hash|session|token|password|secret|phone|otp|code)/i;
 const REDACTED_VALUE = "[REDACTED]";
 
+/** Structured log entry emitted to stdout/stderr and optional listeners. */
+export interface LogEntry {
+  readonly level: string;
+  readonly timestamp: string;
+  readonly message: string;
+  readonly context: Readonly<Record<string, unknown>>;
+}
+
 /** Structured logger interface injected across services. */
 export interface Logger {
   debug(message: string, context?: Readonly<Record<string, unknown>>): void;
@@ -27,21 +35,19 @@ function sanitizeValue(key: string, value: unknown): unknown {
     return REDACTED_VALUE;
   }
   if (value instanceof Error) {
-    return {
-      name: value.name,
-      message: value.message,
-    };
+    return { name: value.name, message: value.message };
   }
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeValue(key, item));
   }
   if (value !== null && typeof value === "object") {
-    return sanitizeObject(value as Record<string, unknown>);
+    return redactSensitiveFields(value as Record<string, unknown>);
   }
   return value;
 }
 
-function sanitizeObject(
+/** Recursively redacts sensitive keys from a structured log context object. */
+export function redactSensitiveFields(
   input: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
   const sanitized: Record<string, unknown> = {};
@@ -51,17 +57,7 @@ function sanitizeObject(
   return sanitized;
 }
 
-function writeLogEntry(
-  level: LogLevel,
-  message: string,
-  context: Readonly<Record<string, unknown>> | undefined,
-): void {
-  const entry = {
-    level: level.toUpperCase(),
-    timestamp: new Date().toISOString(),
-    message,
-    context: context ? sanitizeObject(context) : {},
-  };
+function writeLogEntry(entry: LogEntry, level: LogLevel): void {
   const line = `${JSON.stringify(entry)}\n`;
   if (level === "warn" || level === "error") {
     process.stderr.write(line);
@@ -71,7 +67,10 @@ function writeLogEntry(
 }
 
 /** Creates a structured JSON logger respecting the configured minimum level. */
-export function createLogger(minLevel: LogLevel): Logger {
+export function createLogger(
+  minLevel: LogLevel,
+  onEntry?: (entry: LogEntry) => void,
+): Logger {
   const threshold = LOG_LEVEL_PRIORITY[minLevel];
 
   const emit = (
@@ -82,7 +81,14 @@ export function createLogger(minLevel: LogLevel): Logger {
     if (LOG_LEVEL_PRIORITY[level] < threshold) {
       return;
     }
-    writeLogEntry(level, message, context);
+    const entry: LogEntry = {
+      level: level.toUpperCase(),
+      timestamp: new Date().toISOString(),
+      message,
+      context: context ? redactSensitiveFields(context) : {},
+    };
+    writeLogEntry(entry, level);
+    onEntry?.(entry);
   };
 
   return {

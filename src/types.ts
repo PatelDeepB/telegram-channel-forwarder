@@ -10,6 +10,16 @@ export type MessageFilterMode = "all" | "media_only";
 
 export type ChatKind = "channel" | "group" | "bot" | "user";
 
+export type MediaKind =
+  | "none"
+  | "photo"
+  | "video"
+  | "document"
+  | "audio"
+  | "voice"
+  | "animation"
+  | "sticker";
+
 /** Branded positive integer representing a Telegram message ID within a chat. */
 export type MessageId = number & { readonly __brand: "MessageId" };
 
@@ -24,7 +34,7 @@ export function toMessageId(value: number): MessageId {
   return value as MessageId;
 }
 
-/** Credentials and logging settings required for Telegram authentication commands. */
+/** Credentials and server settings required for auth and dashboard startup. */
 export interface AuthConfig {
   readonly apiId: number;
   readonly apiHash: string;
@@ -32,7 +42,36 @@ export interface AuthConfig {
   readonly logLevel: LogLevel;
 }
 
-/** Full runtime configuration for the message forwarder service. */
+/** Granular per-route filtering rules applied before forwarding messages. */
+export interface RouteFilterConfig {
+  readonly includeText: boolean;
+  readonly includeMediaTypes: readonly MediaKind[];
+  readonly includeKeywords: readonly string[];
+  readonly excludeKeywords: readonly string[];
+  readonly skipForwarded: boolean;
+}
+
+/** Self-contained forwarding rule managed via `data/routes.json` or the Dashboard. */
+export interface RouteConfig {
+  readonly id: string;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly sourceChat: ChatIdentifier;
+  readonly targetChat: ChatIdentifier;
+  readonly forwardMode: ForwardMode;
+  readonly filter: RouteFilterConfig;
+  readonly shouldBackfillExisting: boolean;
+  readonly backfillStartMessageId: number;
+  readonly backfillLimit: number;
+  readonly forwardDelayMs: number;
+  readonly backfillBatchSize: number;
+  readonly maxBatchSize: number;
+  readonly albumWaitMs: number;
+  readonly checkpointFile: string;
+  readonly isDryRun: boolean;
+}
+
+/** Full runtime configuration for CLI and legacy single-route `.env` mode. */
 export interface AppConfig extends AuthConfig {
   readonly sourceChat: ChatIdentifier;
   readonly targetChat: ChatIdentifier;
@@ -43,6 +82,7 @@ export interface AppConfig extends AuthConfig {
   readonly backfillLimit: number;
   readonly forwardDelayMs: number;
   readonly backfillBatchSize: number;
+  readonly maxBatchSize: number;
   readonly albumWaitMs: number;
   readonly checkpointFile: string;
   readonly isDryRun: boolean;
@@ -53,13 +93,15 @@ export interface MessageRecord {
   readonly id: MessageId;
   readonly groupedId: string | null;
   readonly hasMedia: boolean;
+  readonly mediaKind: MediaKind;
   readonly isServiceMessage: boolean;
   readonly isNoForwards: boolean;
+  readonly isForwarded: boolean;
   readonly dateEpochSeconds: number;
   readonly previewText: string;
 }
 
-/** Immutable descriptor of a dialog returned by the `list-chats` command. */
+/** Immutable descriptor of a dialog returned by `list-chats` and the Dashboard. */
 export interface ChatSummary {
   readonly id: string;
   readonly title: string;
@@ -70,6 +112,19 @@ export interface ChatSummary {
 /** Persisted progress state allowing safe restart without duplicate forwards. */
 export interface CheckpointState {
   readonly lastForwardedMessageId: MessageId;
+  readonly updatedAtIso: string;
+  readonly sourceChat?: string | undefined;
+  readonly targetChat?: string | undefined;
+}
+
+/** Live runtime snapshot reported per route to the Dashboard API. */
+export interface RouteRuntimeStatus {
+  readonly routeId: string;
+  readonly state: "stopped" | "starting" | "backfilling" | "listening" | "paused" | "error";
+  readonly forwardedCount: number;
+  readonly skippedCount: number;
+  readonly lastMessageId: number;
+  readonly lastError: string | null;
   readonly updatedAtIso: string;
 }
 
@@ -94,5 +149,5 @@ export interface ForwardGateway {
     batchSize: number,
   ): Promise<readonly MessageRecord[]>;
   forwardBatch(options: ForwardBatchOptions): Promise<void>;
-  subscribeToNewMessages(handler: (message: MessageRecord) => Promise<void>): void;
+  subscribeToNewMessages(handler: (message: MessageRecord) => Promise<void>): () => void;
 }

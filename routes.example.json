@@ -1,0 +1,27 @@
+{
+  "routes": [
+    {
+      "id": "public-news-to-saved",
+      "name": "Telegram News to Saved Messages",
+      "enabled": true,
+      "sourceChat": "@telegram",
+      "targetChat": "me",
+      "forwardMode": "forward",
+      "filter": {
+        "includeText": true,
+        "includeMediaTypes": ["photo", "video"],
+        "includeKeywords": [],
+        "excludeKeywords": ["sponsored"],
+        "skipForwarded": false
+      },
+      "shouldBackfillExisting": false,
+      "backfillStartMessageId": 0,
+      "backfillLimit": 50,
+      "forwardDelayMs": 1500,
+      "backfillBatchSize": 50,
+      "maxBatchSize": 10,
+      "albumWaitMs": 1200,
+      "isDryRun": true
+    }
+  ]
+}
