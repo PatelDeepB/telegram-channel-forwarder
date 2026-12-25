@@ -46,6 +46,22 @@ describe("dashboard HTTP API", () => {
       });
       const statusRes = await fetch(`${baseUrl}/api/v1/status`);
       const statusJson = (await statusRes.json()) as { routes: unknown[] };
+      const previewRes = await fetch(`${baseUrl}/api/v1/routes/telegram-news-to-saved/test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ count: 2, dryRun: true }),
+      });
+      const previewJson = (await previewRes.json()) as {
+        isDryRun: boolean;
+        items: unknown[];
+        forwardedCount: number;
+      };
+      const pingRes = await fetch(`${baseUrl}/api/v1/routes/telegram-news-to-saved/ping`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const pingJson = (await pingRes.json()) as { sent: boolean };
 
       // Assert
       assert.equal(healthRes.status, 200);
@@ -53,6 +69,12 @@ describe("dashboard HTTP API", () => {
       assert.equal(healthJson.demoMode, true);
       assert.equal(csrfRes.status, 403);
       assert.equal(statusJson.routes.length, 2);
+      assert.equal(previewRes.status, 200);
+      assert.equal(previewJson.isDryRun, true);
+      assert.equal(previewJson.forwardedCount, 0);
+      assert.ok(previewJson.items.length > 0);
+      assert.equal(pingRes.status, 200);
+      assert.equal(pingJson.sent, true);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

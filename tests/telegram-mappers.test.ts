@@ -7,6 +7,7 @@ import {
   classifyDialogKind,
   detectMediaKind,
   isContentProtectedError,
+  resolveEventChatId,
 } from "../src/telegram-mappers.js";
 
 describe("telegram mappers", () => {
@@ -30,5 +31,23 @@ describe("telegram mappers", () => {
     // Act & Assert
     assert.equal(classifyDialogKind(botUser), "bot");
     assert.equal(classifyDialogKind(regularUser), "user");
+  });
+
+  it("should convert Channel entities into string peer IDs for NewMessage filtering", () => {
+    // Arrange
+    const channel = new Api.Channel({
+      id: BigInt(123456) as never,
+      title: "Demo Channel",
+      photo: new Api.ChatPhotoEmpty(),
+      date: 0,
+      accessHash: BigInt(1) as never,
+    });
+
+    // Act
+    const peerId = resolveEventChatId(channel);
+
+    // Assert
+    assert.notEqual(peerId, "[object Object]");
+    assert.match(peerId, /^-100\d+$/);
   });
 });

@@ -15,6 +15,7 @@ import {
   isChannelProtected,
   isContentProtectedError,
   mapApiMessageToRecord,
+  resolveEventChatId,
 } from "./telegram-mappers.js";
 import type {
   AppConfig,
@@ -79,7 +80,8 @@ export async function createAuthorizedClient(options: {
       "Saved Telegram session is no longer authorized. Please log in again.",
     );
   }
-
+  // Calling getMe informs Telegram MTProto that this client wants live updates.
+  await client.getMe();
   return client;
 }
 
@@ -136,6 +138,15 @@ export function createSharedRouteGateway(options: {
       sourceEntity = await resolveChatEntity(options.client, options.sourceChat);
       targetEntity = await resolveChatEntity(options.client, options.targetChat);
       isSourceProtected = isChannelProtected(sourceEntity);
+      const sourcePeerId = resolveEventChatId(sourceEntity);
+      const targetPeerId = resolveEventChatId(targetEntity);
+      options.logger.info("Resolved route peers", {
+        sourceChat: String(options.sourceChat),
+        sourcePeerId,
+        targetChat: String(options.targetChat),
+        targetPeerId,
+        isSourceProtected,
+      });
       if (isSourceProtected) {
         options.logger.warn("Source chat has content protection enabled", {
           sourceChat: String(options.sourceChat),
@@ -181,7 +192,8 @@ export function createSharedRouteGateway(options: {
 
     subscribeToNewMessages(handler: (message: MessageRecord) => Promise<void>): () => void {
       const { source } = requirePeers();
-      const eventBuilder = new NewMessage({ chats: [source] });
+      const sourcePeerId = resolveEventChatId(source);
+      const eventBuilder = new NewMessage({ chats: [sourcePeerId] });
       const callback = (event: NewMessageEvent): void => {
         if (!(event.message instanceof Api.Message)) {
           return;
@@ -190,6 +202,7 @@ export function createSharedRouteGateway(options: {
         void handler(record).catch((error: unknown) => {
           options.logger.error("Failed to process incoming live message", {
             messageId: record.id,
+            sourcePeerId,
             error,
           });
         });

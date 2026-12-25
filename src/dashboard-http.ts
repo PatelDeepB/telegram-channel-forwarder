@@ -118,6 +118,9 @@ async function handleRouteAction(
     const body = parseValidated(testRouteBodySchema, await readJsonBody(request));
     return sendJson(response, 200, await routeManager.testRoute(routeId, body.count, body.dryRun));
   }
+  if (action === "ping") {
+    return sendJson(response, 200, await routeManager.pingRouteTarget(routeId));
+  }
   sendJson(response, 404, { error: "Unknown route action" });
 }
 

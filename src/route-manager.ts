@@ -9,7 +9,7 @@ import { DEMO_CHATS, DEMO_INITIAL_ROUTES, getDemoAuthStatus } from "./demo-provi
 import { ConfigValidationError, SessionError } from "./errors.js";
 import type { Logger } from "./logger.js";
 import { MessageForwarder } from "./message-forwarder.js";
-import { runRouteSmokeTest, type SmokeTestResult } from "./route-tester.js";
+import { runRouteSmokeTest, sendTargetPing, type SmokeTestResult } from "./route-tester.js";
 import { loadRoutes, parseRouteInput, saveRoutes } from "./routes-store.js";
 import { createSharedRouteGateway } from "./telegram-gateway.js";
 import type { ChatSummary, RouteConfig, RouteRuntimeStatus } from "./types.js";
@@ -84,16 +84,12 @@ export class RouteManager {
 
   /** Returns sanitized auth status (live or demo). */
   getAuthStatus() {
-    return this.isDemoMode || !this.authService
-      ? getDemoAuthStatus()
-      : this.authService.getStatus();
+    return this.isDemoMode || !this.authService ? getDemoAuthStatus() : this.authService.getStatus();
   }
 
   /** Lists joined Telegram chats or safe demo public channels. */
   async listChats(): Promise<readonly ChatSummary[]> {
-    return this.isDemoMode || !this.authService
-      ? DEMO_CHATS
-      : this.authService.listChats();
+    return this.isDemoMode || !this.authService ? DEMO_CHATS : this.authService.listChats();
   }
 
   /** Returns every route paired with its live status snapshot. */
@@ -250,7 +246,7 @@ export class RouteManager {
     this.logger.info("Reset route checkpoint", { routeId });
   }
 
-  /** Runs a last-N smoke test without altering checkpoints. */
+  /** Runs a last-N smoke test without altering checkpoints and refreshes card counters. */
   async testRoute(routeId: string, count: number, isDryRunOverride?: boolean): Promise<SmokeTestResult> {
     const route = this.requireRoute(routeId);
     const result = await runRouteSmokeTest({
@@ -261,16 +257,29 @@ export class RouteManager {
       client: this.authService?.getClient() ?? null,
       logger: this.logger,
     });
-    if (this.isDemoMode && !result.isDryRun) {
+    if (!result.isDryRun) {
       const prev = this.latestStatuses.get(routeId) ?? createStoppedStatus(routeId);
+      const latestId = result.selectedMessageIds[result.selectedMessageIds.length - 1] ?? prev.lastMessageId;
       this.latestStatuses.set(routeId, {
         ...prev,
-        forwardedCount: prev.forwardedCount + result.selectedMessageIds.length,
-        lastMessageId: result.selectedMessageIds[result.selectedMessageIds.length - 1] ?? prev.lastMessageId,
+        forwardedCount: prev.forwardedCount + result.forwardedCount,
+        skippedCount: prev.skippedCount + result.skippedCount,
+        lastMessageId: Math.max(prev.lastMessageId, latestId),
         updatedAtIso: new Date().toISOString(),
       });
     }
     return result;
+  }
+
+  /** Sends a harmless verification message directly to the route's target chat. */
+  pingRouteTarget(routeId: string): Promise<{ readonly sent: boolean; readonly targetChat: string }> {
+    const route = this.requireRoute(routeId);
+    return sendTargetPing({
+      route,
+      isDemoMode: this.isDemoMode,
+      client: this.authService?.getClient() ?? null,
+      logger: this.logger,
+    });
   }
 
   /** Stops all active routes cleanly during server shutdown. */
