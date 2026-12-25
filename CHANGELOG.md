@@ -1,0 +1,27 @@
+# Changelog
+
+All notable files and changes in this project are tracked here.
+
+## 2026-12-25 - Initial Userbot Forwarder
+
+- Created `package.json`, `tsconfig.json`, `tsconfig.test.json`, `.gitignore`, and `.env.example`.
+- Replaced deprecated `telegram` (GramJS) with actively maintained `teleproto` (`^1.237.1`) and upgraded `zod` to `^4.6.7` so `npm audit --omit=dev` reports 0 vulnerabilities.
+- Added `src/errors.ts` with typed domain error classes.
+- Added `src/types.ts` with strict domain types, branded `MessageId`, and `ForwardGateway` interface.
+- Added `src/logger.ts` with structured JSON logging and sensitive key redaction.
+- Added `src/config.ts` with Zod boundary validation and native `.env` loading.
+- Added `src/flood-wait.ts` with Telegram `FloodWait` extraction and bounded retries.
+- Added `src/checkpoint-store.ts` with atomic JSON checkpoint persistence.
+- Added `src/session-store.ts` for local `.telegram-session` storage.
+- Added `src/message-filter.ts` for service, content-protection, and media filtering.
+- Added `src/album-grouper.ts` for grouping Telegram media albums (up to 10 items per batch).
+- Added `src/message-forwarder.ts` for history backfill, live album buffering, deduplication, dry-run mode, and serialized sends.
+- Added `src/telegram-gateway.ts` implementing `ForwardGateway` via `teleproto` with server-side forwarding/copying and `noforwards` detection.
+- Added `src/auth-prompt.ts` (`npm run login`), `src/list-chats.ts` (`npm run list-chats`), and `src/index.ts` (`npm start`) entrypoints.
+- Added unit tests under `tests/` (`config`, `album-grouper`, `checkpoint-store`, `flood-wait`, `message-filter`, `message-forwarder`).
+- Added `README.md` with setup instructions, required credentials, and `.env` reference.
+- Fixed Zod v4 `.default()` typed output values in `src/config.ts` and async `onError` return type in `src/auth-prompt.ts`.
+- Extracted `splitTrailingAlbum` and `AlbumDebounceBuffer` into `src/album-grouper.ts` and deferred live messages during backfill in `src/message-forwarder.ts` to eliminate a backfill/live checkpoint race condition.
+- Moved `partitionEligibleMessages` into `src/message-filter.ts` so every source file remains under 300 lines.
+- Extracted pure mapping helpers into `src/telegram-mappers.ts`, added `fetchLatestMessages` to `src/telegram-gateway.ts`, and added `src/test-forward.ts` (`npm run test-forward -- [count] [--dry-run]`) with unit tests in `tests/test-forward-args.test.ts`.
+- Fixed `TARGET_CHAT=@me` to `TARGET_CHAT=me` in `.env` so Saved Messages resolves correctly in MTProto.

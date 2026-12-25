@@ -1,0 +1,26 @@
+{
+  "name": "telegram-channel-forwarder",
+  "version": "1.0.0",
+  "description": "MTProto Telegram userbot that forwards or copies new and existing channel/group messages to another channel, group, or bot.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "login": "node dist/auth-prompt.js",
+    "list-chats": "node dist/list-chats.js",
+    "test-forward": "node dist/test-forward.js",
+    "start": "node dist/index.js",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/*.test.js"
+  },
+  "dependencies": {
+    "teleproto": "^1.237.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}
