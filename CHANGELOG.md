@@ -48,3 +48,8 @@ All notable files and changes in this project are tracked here.
 - Added `src/dashboard-http.ts` and `src/dashboard-server.ts` exposing `/health`, `/api/v1/*`, CSRF origin checks, security headers, and static asset serving.
 - Built responsive dashboard UI under `public/` (`index.html`, `styles.css`, `app.js`) with zero external runtime dependencies.
 - Added `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and unit tests (`tests/env-writer.test.ts`, `tests/dashboard-http.test.ts`).
+
+## 2026-12-25 - Phase 3: Public Demo GIF and Complete Open-Source README
+
+- Recorded `docs/demo/dashboard-demo.gif` and `docs/demo/dashboard-overview.png` using `npm run dashboard:demo` with public channels only (`@telegram`, `@durov`, `@opensource_demo`, `me`).
+- Rewrote `README.md` with embedded demo GIF, non-tech Dashboard setup guide, CLI mode, Docker guide, Mermaid architecture diagram, rate-limit table, and troubleshooting FAQ.
