@@ -1,0 +1,17 @@
+services:
+  telegram-forwarder:
+    build: .
+    container_name: telegram-forwarder-dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4040:4040"
+    environment:
+      DASHBOARD_HOST: "0.0.0.0"
+      DASHBOARD_PORT: "4040"
+      TELEGRAM_SESSION_FILE: "/app/data/.telegram-session"
+      ENV_FILE: "/app/data/.env"
+      ROUTES_FILE: "/app/data/routes.json"
+      LOG_LEVEL: "info"
+    volumes:
+      - ./data:/app/data
+      - ./state:/app/state
