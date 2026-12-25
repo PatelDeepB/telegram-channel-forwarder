@@ -25,18 +25,49 @@ describe("checkpoint store", () => {
     }
   });
 
-  it("should persist and reload the last forwarded message ID", async () => {
+  it("should persist and reload the last forwarded message ID with binding", async () => {
     // Arrange
     const tempDir = await mkdtemp(path.join(os.tmpdir(), "tg-checkpoint-"));
     const checkpointPath = path.join(tempDir, "state", "checkpoint.json");
 
     try {
       // Act
-      await saveCheckpoint(checkpointPath, toMessageId(42));
-      const reloaded = await loadCheckpoint(checkpointPath);
+      await saveCheckpoint(checkpointPath, toMessageId(42), {
+        sourceChat: "@telegram",
+        targetChat: "me",
+      });
+      const reloaded = await loadCheckpoint(checkpointPath, {
+        sourceChat: "@telegram",
+        targetChat: "me",
+      });
 
       // Assert
       assert.equal(reloaded?.lastForwardedMessageId, 42);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("should throw CheckpointError when chat binding does not match", async () => {
+    // Arrange
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), "tg-checkpoint-"));
+    const checkpointPath = path.join(tempDir, "checkpoint.json");
+
+    try {
+      await saveCheckpoint(checkpointPath, toMessageId(10), {
+        sourceChat: "@channel_a",
+        targetChat: "me",
+      });
+
+      // Act & Assert
+      await assert.rejects(
+        () =>
+          loadCheckpoint(checkpointPath, {
+            sourceChat: "@channel_b",
+            targetChat: "me",
+          }),
+        CheckpointError,
+      );
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

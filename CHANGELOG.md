@@ -25,3 +25,15 @@ All notable files and changes in this project are tracked here.
 - Moved `partitionEligibleMessages` into `src/message-filter.ts` so every source file remains under 300 lines.
 - Extracted pure mapping helpers into `src/telegram-mappers.ts`, added `fetchLatestMessages` to `src/telegram-gateway.ts`, and added `src/test-forward.ts` (`npm run test-forward -- [count] [--dry-run]`) with unit tests in `tests/test-forward-args.test.ts`.
 - Fixed `TARGET_CHAT=@me` to `TARGET_CHAT=me` in `.env` so Saved Messages resolves correctly in MTProto.
+
+## 2026-12-25 - Phase 1: Reliability, Multi-Route Engine, and Open-Source Essentials
+
+- Added `src/routes-store.ts` and `routes.example.json` supporting multiple forwarding routes with Zod v4 validation and atomic persistence.
+- Upgraded `src/message-filter.ts` and `src/telegram-mappers.ts` with granular media-type detection (`photo`, `video`, `document`, `audio`, `voice`, `animation`, `sticker`), include/exclude keywords, `includeText`, and `skipForwarded`.
+- Added `packForwardChunks` to `src/album-grouper.ts` for bulk backfill batching, plus an `onError` callback on `AlbumDebounceBuffer`.
+- Hardened `src/checkpoint-store.ts` with `sourceChat`/`targetChat` bindings to prevent reusing stale cursors across different chat pairs.
+- Upgraded `src/message-forwarder.ts` to retry `FloodWait` on `fetchHistoryBatch`, expose `pause`/`resume`/`getStatus`, and handle per-route stats.
+- Added `createSharedRouteGateway` to `src/telegram-gateway.ts` so multiple routes share one MTProto connection, and updated `src/index.ts`.
+- Added `redactSensitiveFields` export and `onEntry` listener hook to `src/logger.ts`.
+- Added `LICENSE` (MIT), `CONTRIBUTING.md`, `SECURITY.md`, `.github/workflows/ci.yml`, issue templates, and updated `.gitignore`.
+- Expanded unit tests (`logger`, `routes-store`, `telegram-mappers`, `album-grouper`, `checkpoint-store`, `message-filter`, `message-forwarder`).

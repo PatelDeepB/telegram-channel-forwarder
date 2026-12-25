@@ -24,7 +24,8 @@ const integerStringSchema = (minValue: number, maxValue: number) =>
       `Must be between ${minValue} and ${maxValue}`,
     );
 
-const chatIdentifierSchema = z
+/** Parses and normalizes a Telegram chat identifier (@username, numeric ID, or "me"). */
+export const chatIdentifierSchema = z
   .string()
   .trim()
   .min(1, "Chat identifier cannot be empty")
@@ -52,10 +53,34 @@ const appEnvSchema = authEnvSchema.extend({
   BACKFILL_LIMIT: integerStringSchema(0, 1_000_000).default(0),
   FORWARD_DELAY_MS: integerStringSchema(0, 60_000).default(1500),
   BACKFILL_BATCH_SIZE: integerStringSchema(1, 100).default(50),
+  MAX_BATCH_SIZE: integerStringSchema(1, 20).default(10),
   ALBUM_WAIT_MS: integerStringSchema(100, 10_000).default(1200),
   CHECKPOINT_FILE: z.string().trim().min(1).default("state/checkpoint.json"),
   DRY_RUN: booleanStringSchema.default(false),
 });
+
+const dashboardEnvSchema = z.object({
+  TELEGRAM_SESSION_FILE: z.string().trim().min(1).default(".telegram-session"),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  DASHBOARD_HOST: z.string().trim().min(1).default("127.0.0.1"),
+  DASHBOARD_PORT: integerStringSchema(1, 65535).default(4040),
+  ROUTES_FILE: z.string().trim().min(1).default("data/routes.json"),
+  ENV_FILE: z.string().trim().min(1).default(".env"),
+  TELEGRAM_API_ID: z.string().optional(),
+  TELEGRAM_API_HASH: z.string().optional(),
+});
+
+/** Parsed configuration for running the local web dashboard (works before credentials are set). */
+export interface DashboardServerConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly routesFile: string;
+  readonly envFile: string;
+  readonly sessionFile: string;
+  readonly logLevel: AuthConfig["logLevel"];
+  readonly apiId: number | null;
+  readonly apiHash: string | null;
+}
 
 function formatZodIssues(issues: readonly z.ZodIssue[]): string {
   return issues
@@ -90,7 +115,6 @@ export function parseAuthConfig(
       { issueCount: result.error.issues.length },
     );
   }
-
   return {
     apiId: result.data.TELEGRAM_API_ID,
     apiHash: result.data.TELEGRAM_API_HASH,
@@ -99,7 +123,37 @@ export function parseAuthConfig(
   };
 }
 
-/** Parses and validates full forwarder configuration from an environment dictionary. */
+/** Parses dashboard server configuration, allowing first-run setup without API keys yet. */
+export function parseDashboardConfig(
+  env: Readonly<Record<string, string | undefined>>,
+): DashboardServerConfig {
+  const result = dashboardEnvSchema.safeParse(env);
+  if (!result.success) {
+    throw new ConfigValidationError(
+      `Invalid dashboard configuration: ${formatZodIssues(result.error.issues)}`,
+      { issueCount: result.error.issues.length },
+    );
+  }
+
+  const rawApiId = result.data.TELEGRAM_API_ID?.trim() ?? "";
+  const rawApiHash = result.data.TELEGRAM_API_HASH?.trim() ?? "";
+  const parsedApiId = /^\d+$/.test(rawApiId) ? Number.parseInt(rawApiId, 10) : null;
+  const validApiId = parsedApiId !== null && parsedApiId > 0 ? parsedApiId : null;
+  const validApiHash = rawApiHash.length >= 16 ? rawApiHash : null;
+
+  return {
+    host: result.data.DASHBOARD_HOST,
+    port: result.data.DASHBOARD_PORT,
+    routesFile: result.data.ROUTES_FILE,
+    envFile: result.data.ENV_FILE,
+    sessionFile: result.data.TELEGRAM_SESSION_FILE,
+    logLevel: result.data.LOG_LEVEL,
+    apiId: validApiId,
+    apiHash: validApiHash,
+  };
+}
+
+/** Parses and validates full single-route forwarder configuration from `.env`. */
 export function parseAppConfig(
   env: Readonly<Record<string, string | undefined>>,
 ): AppConfig {
@@ -133,6 +187,7 @@ export function parseAppConfig(
     backfillLimit: result.data.BACKFILL_LIMIT,
     forwardDelayMs: result.data.FORWARD_DELAY_MS,
     backfillBatchSize: result.data.BACKFILL_BATCH_SIZE,
+    maxBatchSize: result.data.MAX_BATCH_SIZE,
     albumWaitMs: result.data.ALBUM_WAIT_MS,
     checkpointFile: result.data.CHECKPOINT_FILE,
     isDryRun: result.data.DRY_RUN,

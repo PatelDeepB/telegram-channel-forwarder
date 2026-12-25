@@ -1,5 +1,6 @@
 /**
  * Thin teleproto (MTProto) adapter implementing the ForwardGateway boundary.
+ * Supports both standalone CLI connections and shared multi-route clients.
  */
 
 import { Api, TelegramClient } from "teleproto";
@@ -27,7 +28,7 @@ import type {
 const DEFAULT_CONNECTION_RETRIES = 5;
 
 /** Resolves a chat identifier, refreshing dialogs once if numeric ID is uncached. */
-async function resolveEntity(
+export async function resolveChatEntity(
   client: TelegramClient,
   identifier: ChatIdentifier,
 ): Promise<Api.TypeEntityLike> {
@@ -59,7 +60,7 @@ export async function createAuthorizedClient(options: {
   const sessionString = await loadSessionString(options.sessionFile);
   if (sessionString.length === 0) {
     throw new SessionError(
-      `No saved Telegram session found at ${options.sessionFile}. Run \`npm run login\` first.`,
+      `No saved Telegram session found at ${options.sessionFile}. Complete login first.`,
     );
   }
 
@@ -75,7 +76,7 @@ export async function createAuthorizedClient(options: {
   if (!isAuthorized) {
     await client.disconnect();
     throw new SessionError(
-      "Saved Telegram session is no longer authorized. Run `npm run login` again.",
+      "Saved Telegram session is no longer authorized. Please log in again.",
     );
   }
 
@@ -109,13 +110,105 @@ export async function fetchChatSummaries(
   return summaries;
 }
 
-/** Concrete ForwardGateway backed by teleproto's TelegramClient. */
+/** Creates a route-scoped ForwardGateway backed by an already-connected shared client. */
+export function createSharedRouteGateway(options: {
+  readonly client: TelegramClient;
+  readonly sourceChat: ChatIdentifier;
+  readonly targetChat: ChatIdentifier;
+  readonly logger: Logger;
+}): ForwardGateway {
+  let sourceEntity: Api.TypeEntityLike | null = null;
+  let targetEntity: Api.TypeEntityLike | null = null;
+  let isSourceProtected = false;
+
+  const requirePeers = (): {
+    readonly source: Api.TypeEntityLike;
+    readonly target: Api.TypeEntityLike;
+  } => {
+    if (sourceEntity === null || targetEntity === null) {
+      throw new ForwardingError("Route gateway is not connected", { isRecoverable: false });
+    }
+    return { source: sourceEntity, target: targetEntity };
+  };
+
+  return {
+    async connect(): Promise<void> {
+      sourceEntity = await resolveChatEntity(options.client, options.sourceChat);
+      targetEntity = await resolveChatEntity(options.client, options.targetChat);
+      isSourceProtected = isChannelProtected(sourceEntity);
+      if (isSourceProtected) {
+        options.logger.warn("Source chat has content protection enabled", {
+          sourceChat: String(options.sourceChat),
+        });
+      }
+    },
+
+    async disconnect(): Promise<void> {
+      return undefined;
+    },
+
+    async fetchHistoryBatch(afterMessageId, batchSize): Promise<readonly MessageRecord[]> {
+      const { source } = requirePeers();
+      const messages = await options.client.getMessages(source, {
+        limit: batchSize,
+        reverse: true,
+        minId: afterMessageId,
+      });
+      return messages
+        .filter((message): message is Api.Message => message instanceof Api.Message)
+        .map((message) => mapApiMessageToRecord(message, isSourceProtected));
+    },
+
+    async forwardBatch(forwardOptions: ForwardBatchOptions): Promise<void> {
+      const { source, target } = requirePeers();
+      try {
+        await options.client.forwardMessages(target, {
+          messages: [...forwardOptions.messageIds],
+          fromPeer: source,
+          dropAuthor: forwardOptions.mode === "copy",
+        });
+      } catch (error) {
+        if (isContentProtectedError(error)) {
+          throw new ContentProtectedError(
+            "Telegram rejected forwarding due to content protection",
+            { messageIds: forwardOptions.messageIds },
+            error,
+          );
+        }
+        throw error;
+      }
+    },
+
+    subscribeToNewMessages(handler: (message: MessageRecord) => Promise<void>): () => void {
+      const { source } = requirePeers();
+      const eventBuilder = new NewMessage({ chats: [source] });
+      const callback = (event: NewMessageEvent): void => {
+        if (!(event.message instanceof Api.Message)) {
+          return;
+        }
+        const record = mapApiMessageToRecord(event.message, isSourceProtected);
+        void handler(record).catch((error: unknown) => {
+          options.logger.error("Failed to process incoming live message", {
+            messageId: record.id,
+            error,
+          });
+        });
+      };
+      options.client.addEventHandler(callback, eventBuilder);
+      return () => {
+        options.client.removeEventHandler(callback, eventBuilder);
+      };
+    },
+  };
+}
+
+/** Standalone ForwardGateway owning its own TelegramClient connection (used by CLI tools). */
 export class TeleprotoForwardGateway implements ForwardGateway {
   private readonly config: AppConfig;
   private readonly logger: Logger;
   private client: TelegramClient | null = null;
+  private inner: ForwardGateway | null = null;
   private sourceEntity: Api.TypeEntityLike | null = null;
-  private targetEntity: Api.TypeEntityLike | null = null;
   private isSourceProtected = false;
 
   constructor(config: AppConfig, logger: Logger) {
@@ -130,23 +223,15 @@ export class TeleprotoForwardGateway implements ForwardGateway {
       apiHash: this.config.apiHash,
       sessionFile: this.config.sessionFile,
     });
-
-    this.sourceEntity = await resolveEntity(this.client, this.config.sourceChat);
-    this.targetEntity = await resolveEntity(this.client, this.config.targetChat);
+    this.sourceEntity = await resolveChatEntity(this.client, this.config.sourceChat);
     this.isSourceProtected = isChannelProtected(this.sourceEntity);
-
-    if (this.isSourceProtected) {
-      this.logger.warn(
-        "Source chat has content protection (noforwards) enabled; Telegram will block forwarding",
-        { sourceChat: String(this.config.sourceChat) },
-      );
-    }
-
-    this.logger.info("Connected to Telegram and resolved chats", {
-      sourceChat: String(this.config.sourceChat),
-      targetChat: String(this.config.targetChat),
-      isSourceProtected: this.isSourceProtected,
+    this.inner = createSharedRouteGateway({
+      client: this.client,
+      sourceChat: this.config.sourceChat,
+      targetChat: this.config.targetChat,
+      logger: this.logger,
     });
+    await this.inner.connect();
   }
 
   /** Disconnects the underlying MTProto client cleanly. */
@@ -156,33 +241,23 @@ export class TeleprotoForwardGateway implements ForwardGateway {
     }
     await this.client.disconnect();
     this.client = null;
+    this.inner = null;
   }
 
   /** Fetches the next ascending page of messages strictly newer than afterMessageId. */
-  async fetchHistoryBatch(
+  fetchHistoryBatch(
     afterMessageId: number,
     batchSize: number,
   ): Promise<readonly MessageRecord[]> {
-    const { client, sourceEntity } = this.requireConnectedPeers();
-    const messages = await client.getMessages(sourceEntity, {
-      limit: batchSize,
-      reverse: true,
-      minId: afterMessageId,
-    });
-
-    return messages
-      .filter((message): message is Api.Message => message instanceof Api.Message)
-      .map((message) => mapApiMessageToRecord(message, this.isSourceProtected));
+    return this.requireInner().fetchHistoryBatch(afterMessageId, batchSize);
   }
 
-  /**
-   * Fetches up to `limit` most recent messages from the source chat, returned in
-   * ascending ID order so smoke-test forwards preserve chronological order.
-   */
+  /** Fetches the latest `limit` messages sorted oldest-to-newest for smoke testing. */
   async fetchLatestMessages(limit: number): Promise<readonly MessageRecord[]> {
-    const { client, sourceEntity } = this.requireConnectedPeers();
-    const messages = await client.getMessages(sourceEntity, { limit });
-
+    if (this.client === null || this.sourceEntity === null) {
+      throw new ForwardingError("Telegram gateway is not connected", { isRecoverable: false });
+    }
+    const messages = await this.client.getMessages(this.sourceEntity, { limit });
     return messages
       .filter((message): message is Api.Message => message instanceof Api.Message)
       .map((message) => mapApiMessageToRecord(message, this.isSourceProtected))
@@ -190,67 +265,19 @@ export class TeleprotoForwardGateway implements ForwardGateway {
   }
 
   /** Forwards or copies a batch of message IDs server-side to the target chat. */
-  async forwardBatch(options: ForwardBatchOptions): Promise<void> {
-    const { client, sourceEntity, targetEntity } = this.requireConnectedPeers();
-    try {
-      await client.forwardMessages(targetEntity, {
-        messages: [...options.messageIds],
-        fromPeer: sourceEntity,
-        dropAuthor: options.mode === "copy",
-      });
-    } catch (error) {
-      if (isContentProtectedError(error)) {
-        throw new ContentProtectedError(
-          "Telegram rejected forwarding due to content protection",
-          { messageIds: options.messageIds },
-          error,
-        );
-      }
-      throw error;
-    }
+  forwardBatch(options: ForwardBatchOptions): Promise<void> {
+    return this.requireInner().forwardBatch(options);
   }
 
   /** Subscribes to live new messages arriving in the configured source chat. */
-  subscribeToNewMessages(
-    handler: (message: MessageRecord) => Promise<void>,
-  ): void {
-    const { client, sourceEntity } = this.requireConnectedPeers();
-
-    client.addEventHandler(
-      (event: NewMessageEvent) => {
-        if (!(event.message instanceof Api.Message)) {
-          return;
-        }
-        const record = mapApiMessageToRecord(event.message, this.isSourceProtected);
-        void handler(record).catch((error: unknown) => {
-          this.logger.error("Failed to process incoming live message", {
-            messageId: record.id,
-            error,
-          });
-        });
-      },
-      new NewMessage({ chats: [sourceEntity] }),
-    );
+  subscribeToNewMessages(handler: (message: MessageRecord) => Promise<void>): () => void {
+    return this.requireInner().subscribeToNewMessages(handler);
   }
 
-  private requireConnectedPeers(): {
-    readonly client: TelegramClient;
-    readonly sourceEntity: Api.TypeEntityLike;
-    readonly targetEntity: Api.TypeEntityLike;
-  } {
-    if (
-      this.client === null ||
-      this.sourceEntity === null ||
-      this.targetEntity === null
-    ) {
-      throw new ForwardingError("Telegram gateway is not connected", {
-        isRecoverable: false,
-      });
+  private requireInner(): ForwardGateway {
+    if (this.inner === null) {
+      throw new ForwardingError("Telegram gateway is not connected", { isRecoverable: false });
     }
-    return {
-      client: this.client,
-      sourceEntity: this.sourceEntity,
-      targetEntity: this.targetEntity,
-    };
+    return this.inner;
   }
 }

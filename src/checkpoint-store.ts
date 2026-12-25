@@ -1,5 +1,6 @@
 /**
  * Atomic JSON file persistence for tracking the last forwarded message ID.
+ * Validates source/target chat bindings so changing chats never reuses a stale cursor.
  */
 
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -13,11 +14,20 @@ import { toMessageId, type CheckpointState, type MessageId } from "./types.js";
 const checkpointSchema = z.object({
   lastForwardedMessageId: z.number().int().positive(),
   updatedAtIso: z.string().datetime(),
+  sourceChat: z.string().optional(),
+  targetChat: z.string().optional(),
 });
 
-/** Loads the saved forwarding checkpoint, or returns null if none exists yet. */
+/** Optional chat binding verified when loading a checkpoint. */
+export interface CheckpointChatBinding {
+  readonly sourceChat: string;
+  readonly targetChat: string;
+}
+
+/** Loads the saved forwarding checkpoint, validating optional chat bindings. */
 export async function loadCheckpoint(
   filePath: string,
+  expectedBinding?: CheckpointChatBinding,
 ): Promise<CheckpointState | null> {
   let rawContent: string;
   try {
@@ -54,9 +64,27 @@ export async function loadCheckpoint(
     );
   }
 
+  if (expectedBinding) {
+    const savedSource = validation.data.sourceChat?.toLowerCase();
+    const savedTarget = validation.data.targetChat?.toLowerCase();
+    const expectedSource = expectedBinding.sourceChat.toLowerCase();
+    const expectedTarget = expectedBinding.targetChat.toLowerCase();
+
+    const hasSourceMismatch = savedSource !== undefined && savedSource !== expectedSource;
+    const hasTargetMismatch = savedTarget !== undefined && savedTarget !== expectedTarget;
+    if (hasSourceMismatch || hasTargetMismatch) {
+      throw new CheckpointError(
+        `Checkpoint at ${filePath} belongs to a different chat pair (${savedSource ?? "?"} -> ${savedTarget ?? "?"}). Delete or reset the checkpoint before reusing this route.`,
+        { filePath, expectedSource, expectedTarget },
+      );
+    }
+  }
+
   return {
     lastForwardedMessageId: toMessageId(validation.data.lastForwardedMessageId),
     updatedAtIso: validation.data.updatedAtIso,
+    sourceChat: validation.data.sourceChat,
+    targetChat: validation.data.targetChat,
   };
 }
 
@@ -64,10 +92,14 @@ export async function loadCheckpoint(
 export async function saveCheckpoint(
   filePath: string,
   lastForwardedMessageId: MessageId,
+  binding?: CheckpointChatBinding,
 ): Promise<CheckpointState> {
   const state: CheckpointState = {
     lastForwardedMessageId,
     updatedAtIso: new Date().toISOString(),
+    ...(binding
+      ? { sourceChat: binding.sourceChat, targetChat: binding.targetChat }
+      : {}),
   };
 
   const directoryPath = path.dirname(filePath);

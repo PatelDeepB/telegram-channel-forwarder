@@ -1,5 +1,5 @@
 /**
- * Pure grouping helpers and debounce buffer keeping Telegram media albums intact.
+ * Pure grouping helpers, bulk batch packing, and live album debounce buffer.
  */
 
 import type { MessageRecord } from "./types.js";
@@ -48,6 +48,47 @@ export function groupMessagesIntoBatches(
 }
 
 /**
+ * Packs consecutive single-message batches up to `maxBatchSize` IDs to reduce
+ * API calls during backfill, while keeping multi-message albums separate and intact.
+ */
+export function packForwardChunks(
+  batches: readonly (readonly MessageRecord[])[],
+  maxBatchSize: number,
+): readonly (readonly MessageRecord[])[] {
+  const safeLimit = Math.max(1, maxBatchSize);
+  const packed: MessageRecord[][] = [];
+  let pendingSingles: MessageRecord[] = [];
+
+  const flushSingles = (): void => {
+    if (pendingSingles.length === 0) {
+      return;
+    }
+    packed.push(pendingSingles);
+    pendingSingles = [];
+  };
+
+  for (const batch of batches) {
+    const isAlbum = batch.length > 1 || batch[0]?.groupedId !== null;
+    if (isAlbum) {
+      flushSingles();
+      packed.push([...batch]);
+      continue;
+    }
+    const single = batch[0];
+    if (!single) {
+      continue;
+    }
+    pendingSingles.push(single);
+    if (pendingSingles.length >= safeLimit) {
+      flushSingles();
+    }
+  }
+
+  flushSingles();
+  return packed;
+}
+
+/**
  * Defers the trailing album group on a full history page so an album is not
  * split across consecutive pagination requests.
  */
@@ -77,7 +118,6 @@ export function splitTrailingAlbum(
     firstTailIndex -= 1;
   }
 
-  // If the entire page belongs to one album, forward it to guarantee progress.
   if (firstTailIndex === 0) {
     return { processable: sortedBatch, nextCursorOverride: null };
   }
@@ -95,14 +135,17 @@ export function splitTrailingAlbum(
 export class AlbumDebounceBuffer {
   private readonly waitMs: number;
   private readonly onFlush: (batch: readonly MessageRecord[]) => Promise<void>;
+  private readonly onError: (error: unknown, groupedId: string) => void;
   private readonly buffers = new Map<string, PendingAlbumBuffer>();
 
-  constructor(
-    waitMs: number,
-    onFlush: (batch: readonly MessageRecord[]) => Promise<void>,
-  ) {
-    this.waitMs = waitMs;
-    this.onFlush = onFlush;
+  constructor(options: {
+    readonly waitMs: number;
+    readonly onFlush: (batch: readonly MessageRecord[]) => Promise<void>;
+    readonly onError?: ((error: unknown, groupedId: string) => void) | undefined;
+  }) {
+    this.waitMs = options.waitMs;
+    this.onFlush = options.onFlush;
+    this.onError = options.onError ?? (() => undefined);
   }
 
   /** Adds a message to its album buffer and resets the debounce timer. */
@@ -131,7 +174,9 @@ export class AlbumDebounceBuffer {
 
   private createTimer(groupedId: string): NodeJS.Timeout {
     const timer = setTimeout(() => {
-      void this.flushOne(groupedId);
+      void this.flushOne(groupedId).catch((error: unknown) => {
+        this.onError(error, groupedId);
+      });
     }, this.waitMs);
     timer.unref?.();
     return timer;
