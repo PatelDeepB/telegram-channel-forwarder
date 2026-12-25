@@ -25,7 +25,7 @@ export function createRouteModalController({ apiRequest, showToast, onSaved }) {
     byId("route-include-text").checked = config ? config.filter.includeText : true;
     byId("route-skip-forwarded").checked = config ? config.filter.skipForwarded : false;
     byId("route-backfill").checked = config ? config.shouldBackfillExisting : false;
-    byId("route-dry-run").checked = config ? config.isDryRun : true;
+    byId("route-dry-run").checked = config ? config.isDryRun : false;
     byId("route-enabled").checked = config ? config.enabled : true;
 
     const selectedMedia = new Set(config ? config.filter.includeMediaTypes : []);

@@ -2,12 +2,21 @@
  * Pure mapping and error-classification helpers for teleproto API entities.
  */
 
-import { Api } from "teleproto";
+import { Api, utils } from "teleproto";
 
 import { toMessageId, type ChatKind, type MediaKind, type MessageRecord } from "./types.js";
 
 const PREVIEW_MAX_LENGTH = 512;
 const CONTENT_PROTECTED_PATTERN = /(CHAT_FORWARDS_RESTRICTED|NOFORWARDS)/i;
+
+/**
+ * Converts a resolved Telegram entity into the string peer ID expected by
+ * `teleproto`'s `NewMessage({ chats })` filter (passing raw objects turns
+ * into `"[object Object]"` inside EventBuilder and drops live messages).
+ */
+export function resolveEventChatId(entity: Api.TypeEntityLike): string {
+  return String(utils.getPeerId(entity));
+}
 
 /** Checks whether a Telegram RPC error indicates restricted forwarding. */
 export function isContentProtectedError(error: unknown): boolean {

@@ -223,6 +223,42 @@
       </form>
     </dialog>
 
+    <dialog id="test-dialog" class="modal" aria-labelledby="test-modal-title">
+      <div class="modal-card">
+        <div class="panel-header">
+          <div>
+            <h2 id="test-modal-title">Test Route</h2>
+            <p id="test-modal-sub" class="panel-desc"></p>
+          </div>
+          <button id="close-test-modal-btn" type="button" class="btn btn-ghost" aria-label="Close test modal">Close</button>
+        </div>
+
+        <div id="test-dry-run-banner" class="banner-warn hidden">
+          Dry Run is ON for this route. Starting the route will only log matches without sending. Use Edit to turn Dry Run off, or click "Forward Now" below to test sending immediately.
+        </div>
+
+        <div class="test-controls">
+          <label class="field test-count-field">
+            <span>Recent messages</span>
+            <select id="test-count-select">
+              <option value="1">Last 1</option>
+              <option value="2" selected>Last 2</option>
+              <option value="5">Last 5</option>
+              <option value="10">Last 10</option>
+            </select>
+          </label>
+          <div class="btn-row">
+            <button id="test-preview-btn" type="button" class="btn btn-secondary">Preview (Dry Run)</button>
+            <button id="test-send-btn" type="button" class="btn btn-primary">Forward Now</button>
+            <button id="test-ping-btn" type="button" class="btn btn-ghost">Ping Target</button>
+          </div>
+        </div>
+
+        <div id="test-summary" class="hint">Choose Preview to inspect matching messages, or Forward Now to send the last N messages without changing checkpoints.</div>
+        <div id="test-results-list" class="test-results"></div>
+      </div>
+    </dialog>
+
     <div id="toast-region" class="toast-region" aria-live="polite"></div>
     <script type="module" src="/app.js"></script>
   </body>

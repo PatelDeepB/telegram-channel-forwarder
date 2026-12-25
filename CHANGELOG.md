@@ -53,3 +53,12 @@ All notable files and changes in this project are tracked here.
 
 - Recorded `docs/demo/dashboard-demo.gif` and `docs/demo/dashboard-overview.png` using `npm run dashboard:demo` with public channels only (`@telegram`, `@durov`, `@opensource_demo`, `me`).
 - Rewrote `README.md` with embedded demo GIF, non-tech Dashboard setup guide, CLI mode, Docker guide, Mermaid architecture diagram, rate-limit table, and troubleshooting FAQ.
+
+## 2026-12-25 - Fix Live Listener Peer Filtering and Upgrade Test Studio
+
+- Fixed live message forwarding in `src/telegram-gateway.ts` by passing canonical string peer IDs via `resolveEventChatId` (`src/telegram-mappers.ts`) instead of raw `Api.Channel`/`Api.Chat` objects (which `teleproto`'s `EventBuilder` turned into `"[object Object]"`).
+- Ensured `createAuthorizedClient` calls `client.getMe()` so headless CLI sessions always register for Telegram updates.
+- Upgraded `src/route-tester.ts`, `src/route-manager.ts`, and `src/dashboard-http.ts` with diagnostic message preview items, explicit `dryRun` override, live counter updates after real test sends, and `POST /api/v1/routes/:id/ping`.
+- Added the Test Studio modal (`public/test-modal.js`, `public/index.html`, `public/styles.css`, `public/app.js`) with count picker, Preview (Dry Run), Forward Now, and Ping Target buttons, plus prominent `DRY RUN (no sends)` badges and visible card errors.
+- Changed new-route modal default in `public/modal.js` from `isDryRun: true` to `isDryRun: false` so newly created routes actually forward when started.
+- Added regression tests in `tests/telegram-mappers.test.ts` and `tests/dashboard-http.test.ts`.

@@ -279,3 +279,11 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   font-size: 0.84rem;
 }
 .toast-error { border-color: var(--danger); }
+.tag-warn { color: #fcd34d; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.35); }
+.route-error { font-size: 0.78rem; color: #fca5a5; background: rgba(239, 68, 68, 0.12); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); }
+.banner-warn { font-size: 0.82rem; color: #fde68a; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: var(--radius-sm); padding: 0.6rem 0.8rem; }
+.test-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; justify-content: space-between; }
+.test-count-field { width: 9rem; }
+.test-results { display: grid; gap: 0.5rem; max-height: 18rem; overflow-y: auto; }
+.test-row { background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0.65rem 0.8rem; display: grid; gap: 0.3rem; }
+.test-row-top { display: flex; justify-content: space-between; gap: 0.5rem; align-items: center; }

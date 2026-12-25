@@ -1,5 +1,6 @@
 import { bindAuthControls, renderAuthStatus } from "/auth.js";
 import { createRouteModalController } from "/modal.js";
+import { createTestModalController } from "/test-modal.js";
 
 const POLL_INTERVAL_MS = 2500;
 const byId = (id) => document.getElementById(id);
@@ -43,7 +44,7 @@ function stateBadgeClass(state) {
   return "pill pill-muted";
 }
 
-function renderRouteCard(item, openModal) {
+function renderRouteCard(item, openModal, openTestModal) {
   const { config, status } = item;
   const card = makeElement("article", "route-card");
   const top = makeElement("div", "route-card-top");
@@ -55,7 +56,7 @@ function renderRouteCard(item, openModal) {
 
   const meta = makeElement("div", "route-meta");
   meta.appendChild(makeElement("span", "tag", config.forwardMode === "copy" ? "Clean Copy" : "Forward"));
-  if (config.isDryRun) meta.appendChild(makeElement("span", "tag", "Dry Run"));
+  if (config.isDryRun) meta.appendChild(makeElement("span", "tag tag-warn", "DRY RUN (no sends)"));
   if (config.filter.includeMediaTypes.length > 0) {
     meta.appendChild(makeElement("span", "tag", `Media: ${config.filter.includeMediaTypes.join(", ")}`));
   } else {
@@ -64,6 +65,10 @@ function renderRouteCard(item, openModal) {
   if (config.filter.skipForwarded) meta.appendChild(makeElement("span", "tag", "Original Only"));
   meta.appendChild(makeElement("span", "tag", `Delay: ${config.forwardDelayMs}ms`));
   card.appendChild(meta);
+
+  if (status.lastError) {
+    card.appendChild(makeElement("div", "route-error", `Last error: ${status.lastError}`));
+  }
 
   const stats = makeElement("div", "route-stats");
   const fwd = document.createElement("span");
@@ -86,7 +91,7 @@ function renderRouteCard(item, openModal) {
   } else {
     actions.appendChild(createActionButton("Start", "btn btn-primary", () => triggerRouteAction(config.id, "start")));
   }
-  actions.appendChild(createActionButton("Test Last 2", "btn btn-secondary", () => testRoute(config.id)));
+  actions.appendChild(createActionButton("Test / Preview", "btn btn-secondary", () => openTestModal(config)));
   actions.appendChild(createActionButton("Edit", "btn btn-ghost", () => openModal(config)));
   actions.appendChild(createActionButton("Reset", "btn btn-ghost", () => resetRoute(config.id)));
   actions.appendChild(createActionButton("Delete", "btn btn-danger-outline", () => deleteRoute(config.id)));
@@ -94,7 +99,7 @@ function renderRouteCard(item, openModal) {
   return card;
 }
 
-function renderRoutes(routes, openModal) {
+function renderRoutes(routes, openModal, openTestModal) {
   const container = byId("routes-list");
   container.replaceChildren();
   let totalForwarded = 0;
@@ -111,7 +116,7 @@ function renderRoutes(routes, openModal) {
     return;
   }
   for (const item of routes) {
-    container.appendChild(renderRouteCard(item, openModal));
+    container.appendChild(renderRouteCard(item, openModal, openTestModal));
   }
 }
 
@@ -144,7 +149,7 @@ async function refreshAll() {
     ]);
     byId("stat-active").textContent = String(statusData.activeRouteCount);
     renderAuthStatus(statusData.auth);
-    renderRoutes(statusData.routes, routeModal.openModal);
+    renderRoutes(statusData.routes, routeModal.openModal, testModal.openModal);
     renderLogs(logsData.logs);
   } catch (error) {
     showToast(error.message, true);
@@ -178,20 +183,6 @@ async function triggerRouteAction(routeId, action) {
   }
 }
 
-async function testRoute(routeId) {
-  try {
-    const result = await apiRequest(`/api/v1/routes/${routeId}/test`, {
-      method: "POST",
-      body: JSON.stringify({ count: 2 }),
-    });
-    const modeLabel = result.isDryRun ? "Dry run" : "Forwarded";
-    showToast(`${modeLabel} test IDs: ${result.selectedMessageIds.join(", ") || "none"}`);
-    await refreshAll();
-  } catch (error) {
-    showToast(error.message, true);
-  }
-}
-
 async function resetRoute(routeId) {
   try {
     await apiRequest(`/api/v1/routes/${routeId}/reset-checkpoint`, { method: "POST", body: "{}" });
@@ -213,6 +204,7 @@ async function deleteRoute(routeId) {
 }
 
 const routeModal = createRouteModalController({ apiRequest, showToast, onSaved: refreshAll });
+const testModal = createTestModalController({ apiRequest, showToast, onAfterChange: refreshAll });
 bindAuthControls({ apiRequest, showToast, refreshAll, refreshChats });
 byId("new-route-btn").addEventListener("click", () => routeModal.openModal(null));
 byId("log-level-filter").addEventListener("change", refreshAll);
